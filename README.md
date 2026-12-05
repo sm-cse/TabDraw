@@ -160,10 +160,3 @@ If Windows rejects some events, the black window prints exactly which ones, for 
 Anyone who has the link with its token, and is on the same network, can use the pen on your PC.
 The hotspot has a WPA2 password, and the pairing page only opens on the PC itself.
 `tabdraw_config.json` holds the password and token, so don't share it.
-
-## Ideas for later
-
-- Hardware H.264 encoding (WebCodecs on the tablet) for 60 fps at higher resolutions
-- A virtual display driver, to extend the desktop instead of mirroring it
-- Mirroring just one window or one region of the screen
-- A wrapper APK for a home-screen icon and keeping the screen awake
