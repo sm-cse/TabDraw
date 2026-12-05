@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<title>TabDraw</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d0d; overflow: hidden;
+    touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none;
+    font: 600 12px system-ui, sans-serif; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #ink { pointer-events: none; }
+
+  #bar { position: fixed; right: 8px; top: 50%; transform: translateY(-50%); z-index: 5;
+    display: flex; flex-direction: column; gap: 5px; padding: 6px; border-radius: 16px;
+    background: rgba(20,20,20,.82); max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: none; }
+  #bar.hidden > *:not(#toggle) { display: none !important; }
+  .b { width: 64px; height: 38px; border: 0; border-radius: 10px; background: #2c2c2c; color: #eee;
+    font: inherit; display: grid; place-items: center; padding: 0; }
+  .b:active { background: #555; }
+  .b.on { background: #2f7d52; }
+  .b[hidden] { display: none; }
+  .pair { display: flex; gap: 4px; }
+  .pair .b { width: 30px; }
+  #mode { font-size: 11px; white-space: nowrap; }
+  #size { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .sep { height: 1px; background: #444; margin: 2px 4px; }
+  .dot { border-radius: 50%; background: currentColor; }
+
+  #palette { position: fixed; z-index: 6; display: none; gap: 8px; padding: 8px;
+    background: rgba(20,20,20,.92); border-radius: 14px; }
+  #palette.open { display: flex; }
+  .menu { position: fixed; z-index: 6; display: none; flex-direction: column; gap: 6px; padding: 8px;
+    background: rgba(20,20,20,.94); border-radius: 14px; }
+  .menu.open { display: flex; }
+  .menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 170px;
+    padding: 10px 14px; border: 0; border-radius: 10px; background: #2c2c2c; color: #eee; font: inherit; text-align: left; }
+  .menu button:active { background: #555; }
+  .menu button span { font-weight: 500; color: #aaa; font-size: 11px; }
+  #present { font-size: 11px; }
+  #palette button { width: 38px; height: 38px; border-radius: 50%; border: 3px solid transparent;
+    box-shadow: 0 0 0 1px #777; }
+  #palette button.sel { border-color: #fff; }
+
+  #status { position: fixed; left: 10px; top: 8px; z-index: 5; color: #999;
+    background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 8px; font-weight: 500; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 7;
+    background: #222; color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 500;
+    opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; text-align: center; }
+  #toast.show { opacity: 1; }
+  #status { pointer-events: auto; }
+  #pccursor { position: fixed; z-index: 4; pointer-events: none; display: none; filter: drop-shadow(0 1px 2px #0008); }
+  #hud { position: fixed; left: 10px; top: 36px; z-index: 6; background: rgba(0,0,0,.8); color: #ddd;
+    padding: 10px 12px; border-radius: 10px; font: 500 13px ui-monospace, monospace; line-height: 1.6; min-width: 230px; }
+  #hud .bar { height: 8px; background: #333; border-radius: 4px; overflow: hidden; }
+  #hud .bar i { display: block; height: 100%; background: #34c759; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="ink"></canvas>
+<div id="status">connecting…</div>
+<div id="toast"></div>
+<div id="pccursor"><svg width="13" height="18" viewBox="0 0 22 30"><path d="M2 2 L2 24 L8 18.5 L12 28 L16 26.3 L12 17 L20 17 Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<div id="hud" hidden></div>
+
+<div id="bar">
+  <button class="b" id="toggle" title="Hide/show toolbar">☰</button>
+  <button class="b" id="mode" title="Screen Ink: on = write over anything, off = pen works inside apps">Screen Ink</button>
+  <div class="sep"></div>
+  <button class="b" data-tool="pen" title="Pen">✎ Pen</button>
+  <button class="b" data-tool="eraser" title="Eraser">⌫ Erase</button>
+  <button class="b" id="color" title="Colour (Screen Ink)"><span class="dot" style="width:20px;height:20px"></span></button>
+  <button class="b" id="size" title="Thickness (Screen Ink)"><span class="dot"></span><span id="sizeLbl"></span></button>
+  <div class="sep"></div>
+  <button class="b" id="undo" title="Undo">↶ Undo</button>
+  <button class="b" id="clear" title="Clear onscreen writing">✕ Clear</button>
+  <div class="pair"><button class="b" id="prev" title="Previous slide">◀</button><button class="b" id="next" title="Next slide">▶</button></div>
+  <button class="b" id="present" title="Start presenting (Ctrl+L / F5)">Present</button>
+  <button class="b" id="esc" title="Esc: leave full screen / slide show">Esc</button>
+  <button class="b" id="pointer" title="Show the pen pointer on the PC screen">◎ Pointer</button>
+  <button class="b" id="touch" title="Fingers act as a touchscreen on the PC">☝ Touch</button>
+  <button class="b" id="cursor" title="Cursor: fingers act as a laptop touchpad" style="font-size:20px">🖱</button>
+  <button class="b" id="full" title="Fullscreen">⛶ Full</button>
+</div>
+<div id="palette"></div>
+<div id="presentMenu" class="menu">
+  <button data-k="pdf"><b>PDF full screen</b><span>Ctrl+L · Acrobat</span></button>
+  <button data-k="ppt"><b>PPT slide show</b><span>F5 · PowerPoint</span></button>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const view = $('view'), vctx = view.getContext('2d', { alpha: false });
+  const ink = $('ink'), ictx = ink.getContext('2d');
+  const status = $('status'), bar = $('bar'), palette = $('palette');
+
+  // red, green, blue at 192 (not 255) per channel
+  const COLORS = ['#c00000', '#ffcc00', '#00c000', '#0000c0', '#111111', '#ffffff'];
+  const OLD_COLORS = { '#ff3b30': '#c00000', '#34c759': '#00c000', '#0a84ff': '#0000c0' };
+  const SIZES = [3.5, 5, 8];
+  // Pressure -> thickness: light touch ~45 %, normal ~100 %, full press ~155 % of the chosen size.
+  const widthFor = (size, p) => size * (0.45 + 1.1 * (p || 0.5));
+
+  // ---------- settings (remembered on this tablet) ----------
+  const S = { ink: false, tool: 'pen', color: COLORS[0], size: 5, pointer: true };
+  try { Object.assign(S, JSON.parse(localStorage.getItem('tabdraw') || '{}')); } catch (e) {}
+  if (!SIZES.includes(S.size)) S.size = SIZES[1];   // settings from older versions
+  if (S.tool === 'laser') S.tool = 'pen';
+  if (OLD_COLORS[S.color]) S.color = OLD_COLORS[S.color];   // colours saved by older versions   // laser button was removed
+  S.touch = false;   // finger control always starts off, so a resting hand can't click things
+  S.cursor = false;
+  const save = () => { try { localStorage.setItem('tabdraw', JSON.stringify(S)); } catch (e) {} };
+
+  let srcW = 0, srcH = 0, rect = { x: 0, y: 0, w: 1, h: 1 };
+  let ws = null, frames = 0, penDown = false, sideDown = false, dirty = false;
+  const frame = document.createElement('canvas'), fctx = frame.getContext('2d');   // full PC frame
+  let chain = Promise.resolve();   // patches are applied strictly in order
+  const strokes = [];   // local ink preview: [x1,y1,x2,y2,width,color,time]
+  let lastPt = null;
+
+  // ---------- layout ----------
+  function resize() {
+    const d = devicePixelRatio || 1;
+    for (const c of [view, ink]) { c.width = Math.round(innerWidth * d); c.height = Math.round(innerHeight * d); }
+    layout();
+    dirty = true;
+  }
+  function layout() {
+    if (!srcW) return;
+    const s = Math.min(innerWidth / srcW, innerHeight / srcH);
+    rect = { w: srcW * s, h: srcH * s, x: (innerWidth - srcW * s) / 2, y: (innerHeight - srcH * s) / 2 };
+    placeCursor();
+  }
+  function drawFrame() {
+    const d = devicePixelRatio || 1;
+    vctx.fillStyle = '#0d0d0d';
+    vctx.fillRect(0, 0, view.width, view.height);
+    vctx.imageSmoothingQuality = 'high';
+    if (frame.width) vctx.drawImage(frame, rect.x * d, rect.y * d, rect.w * d, rect.h * d);
+  }
+  addEventListener('resize', resize);
+
+  // ---------- connection ----------
+  const send = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+  const sendMode = () => send({ t: 'mode', ink: S.ink, tool: S.tool, color: S.color, size: S.size,
+                                pointer: S.pointer, touch: S.touch, cursor: S.cursor });
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => { status.textContent = 'connected'; sendMode(); };
+    ws.onmessage = async (e) => {
+      if (typeof e.data === 'string') {
+        const m = JSON.parse(e.data);
+        if (m.t === 'info') { srcW = m.w; srcH = m.h; frame.width = m.w; frame.height = m.h; layout(); dirty = true; }
+        if (m.t === 'msg') { toast(m.text); S.ink = false; render(); }
+        if (m.t === 'cur') { curX = m.x; curY = m.y; curKnown = true; placeCursor(); }
+        return;
+      }
+      const buf = e.data;
+      const decoded = createImageBitmap(new Blob([new Uint8Array(buf, 8)], { type: 'image/jpeg' }));
+      chain = chain.then(async () => {
+        try {
+          const dv = new DataView(buf);
+          const x = dv.getUint16(0, true), y = dv.getUint16(2, true);
+          const bmp = await decoded;
+          fctx.drawImage(bmp, x, y); bmp.close();
+          dirty = true; frames++;
+        } catch (err) { /* skip a bad patch */ }
+        finally { send({ t: 'a' }); }
+      });
+    };
+    ws.onclose = () => { status.textContent = 'disconnected – retrying…'; setTimeout(connect, 1000); };
+  }
+  setInterval(() => {
+    if (ws && ws.readyState === 1)
+      status.textContent = `${frames} updates/s · ${S.ink ? 'Screen Ink' : 'Pen → apps'} · tap for pen test`;
+    frames = 0;
+  }, 1000);
+
+  let toastTimer;
+  function toast(text, ms = 2200) {
+    const t = $('toast'); t.innerHTML = text; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  // ---------- toolbar ----------
+  function render() {
+    $('mode').classList.toggle('on', S.ink);
+    for (const b of bar.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === S.tool);
+    $('color').style.color = S.color;
+    $('pointer').classList.toggle('on', S.pointer);
+    $('touch').classList.toggle('on', S.touch);
+    $('cursor').classList.toggle('on', S.cursor);
+    placeCursor();
+    const d = $('size').firstElementChild; d.style.width = d.style.height = (2 + S.size * 1.5) + 'px';
+    $('sizeLbl').textContent = 'SML'[SIZES.indexOf(S.size)] || 'M';
+    d.style.color = S.color;
+    palette.innerHTML = '';
+    for (const c of COLORS) {
+      const b = document.createElement('button');
+      b.style.background = c; b.classList.toggle('sel', c === S.color);
+      b.onclick = () => { S.color = c; if (S.tool !== 'pen') S.tool = 'pen'; palette.classList.remove('open'); writeOn(); changed(); };
+      palette.appendChild(b);
+    }
+  }
+  function changed() { save(); render(); sendMode(); }
+
+  bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+  palette.addEventListener('pointerdown', (e) => e.stopPropagation());
+  const presentMenu = $('presentMenu');
+  presentMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
+  function openBeside(menu, btn) {
+    const r = btn.getBoundingClientRect();
+    menu.style.top = Math.min(r.top - 4, innerHeight - 140) + 'px';
+    menu.style.right = (innerWidth - r.left + 10) + 'px';
+  }
+  $('present').onclick = () => {
+    palette.classList.remove('open');
+    openBeside(presentMenu, $('present'));
+    presentMenu.classList.toggle('open');
+  };
+  for (const b of presentMenu.querySelectorAll('[data-k]')) b.onclick = () => {
+    send({ t: 'k', k: b.dataset.k });
+    presentMenu.classList.remove('open');
+    toast(b.dataset.k === 'pdf' ? 'Sent Ctrl+L (PDF full screen)' : 'Sent F5 (PPT slide show)', 1500);
+  };
+  $('toggle').onclick = () => { bar.classList.toggle('hidden'); palette.classList.remove('open'); presentMenu.classList.remove('open'); };
+  const WRITE_ON = '<b>Screen Ink on</b>: write over anything (Acrobat, slides, browser)';
+  const WRITE_OFF = '<b>Screen Ink off</b>: the pen works inside apps (Paint, PowerPoint, OneNote…)';
+  function writeOn() {           // colour/size only matter for onscreen writing, so picking one turns it on
+    if (S.ink) return;
+    S.ink = true;
+    toast(WRITE_ON);
+  }
+  $('mode').onclick = () => { S.ink = !S.ink; changed(); toast(S.ink ? WRITE_ON : WRITE_OFF); };
+  for (const b of bar.querySelectorAll('[data-tool]')) b.onclick = () => { S.tool = b.dataset.tool; changed(); };
+  $('color').onclick = () => {
+    presentMenu.classList.remove('open');
+    const r = $('color').getBoundingClientRect();
+    palette.style.top = (r.top - 4) + 'px';
+    palette.style.right = (innerWidth - r.left + 10) + 'px';
+    palette.classList.toggle('open');
+  };
+  $('size').onclick = () => { S.size = SIZES[(SIZES.indexOf(S.size) + 1) % SIZES.length]; writeOn(); changed(); };
+  $('pointer').onclick = () => {
+    S.pointer = !S.pointer; changed();
+    toast(S.pointer ? 'Pen pointer shown on the PC screen' : 'Pen pointer hidden on the PC screen');
+  };
+  // Touch and Cursor are two ways to use fingers; only one can be on (or neither).
+  const fingersOff = 'Fingers off: only the S Pen controls the PC.';
+  $('touch').onclick = () => {
+    const wasCursor = S.cursor;
+    S.touch = !S.touch; if (S.touch) S.cursor = false; resetPad(); changed();
+    toast(!S.touch ? fingersOff
+      : (wasCursor ? '<b>Touch on</b>, Cursor turned off.<br>' : '<b>Touch on.</b><br>') +
+        'Fingers work like a touchscreen: tap, drag, 2-finger scroll, pinch. Ignored while the pen is near.', 3500);
+  };
+  $('cursor').onclick = () => {
+    const wasTouch = S.touch;
+    S.cursor = !S.cursor; if (S.cursor) S.touch = false; resetPad(); changed();
+    toast(!S.cursor ? fingersOff
+      : (wasTouch ? '<b>Cursor on</b>, Touch turned off.<br>' : '<b>Cursor on</b>: the tab is a touchpad.<br>') +
+        '1 finger: move · tap: click · double-tap: double-click · double-tap &amp; drag: drag<br>' +
+        '2 fingers: tap = right-click · drag = scroll · pinch = zoom<br>' +
+        '3 fingers: tap = middle-click · swipe ← → = next/prev slide · ↑ = task view · ↓ = desktop', 7000);
+  };
+  $('undo').onclick = () => send({ t: 'k', k: 'undo' });
+  $('clear').onclick = () => send({ t: 'k', k: 'clear' });
+  $('prev').onclick = () => send({ t: 'k', k: 'prev' });
+  $('next').onclick = () => send({ t: 'k', k: 'next' });
+  $('esc').onclick = () => send({ t: 'k', k: 'esc' });
+  $('full').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  };
+
+  // ---------- pen test readout (tap the status line) ----------
+  const hud = $('hud');
+  const T = { type: '-', p: 0, maxP: 0, tx: 0, ty: 0, tw: 0, buttons: 0, hover: false, n: 0, hz: 0, pVaries: false, firstP: null };
+  status.addEventListener('pointerdown', (e) => { e.stopPropagation(); hud.hidden = !hud.hidden; });
+  setInterval(() => { T.hz = T.n; T.n = 0; }, 1000);
+  function track(e, down) {
+    T.type = e.pointerType; T.buttons = e.buttons; T.n++;
+    T.tx = e.tiltX | 0; T.ty = e.tiltY | 0; T.tw = e.twist | 0;
+    if (!down) { if (!penDown) T.hover = true; return; }
+    T.p = e.pressure; T.maxP = Math.max(T.maxP, e.pressure);
+    if (T.firstP === null) T.firstP = e.pressure;
+    else if (Math.abs(e.pressure - T.firstP) > 0.02) T.pVaries = true;
+  }
+  function hudLoop() {
+    if (!hud.hidden) {
+      hud.innerHTML =
+        `pointer type: ${T.type}<br>` +
+        `pressure: ${T.p.toFixed(3)} (max ${T.maxP.toFixed(2)})` +
+        `<div class="bar"><i style="width:${(T.p * 100).toFixed(0)}%"></i></div>` +
+        `pressure varies: ${T.pVaries ? 'YES ✓' : 'not yet: press harder/lighter'}<br>` +
+        `tilt: ${T.tx}°, ${T.ty}°  ${T.tx || T.ty ? '✓' : '(not reported)'}<br>` +
+        `hover: ${T.hover ? 'YES ✓' : 'not seen yet'}<br>` +
+        `side button: ${(T.buttons & 2) || (T.buttons & 32) ? 'PRESSED' : 'up'} (buttons=${T.buttons})<br>` +
+        `pen events: ${T.hz}/s`;
+    }
+    setTimeout(hudLoop, 100);
+  }
+  hudLoop();
+
+  // ---------- pen input ----------
+  const isPen = (e) => e.pointerType === 'pen' || e.pointerType === 'mouse';
+  const side = (e) => (e.buttons & 2) || (e.buttons & 32) ? 1 : 0;   // S Pen side button
+  function pack(kind, e) {
+    const nx = (e.clientX - rect.x) / rect.w, ny = (e.clientY - rect.y) / rect.h;
+    return [kind, +nx.toFixed(5), +ny.toFixed(5), +(e.pressure || 0).toFixed(4),
+            e.tiltX | 0, e.tiltY | 0, side(e)];
+  }
+  function addInk(e) {
+    const drawing = S.tool === 'pen' && !sideDown;
+    if (!drawing || !lastPt) { lastPt = [e.clientX, e.clientY]; return; }
+    const w = S.ink ? widthFor(S.size, e.pressure) * rect.w / srcW : 1 + 2.5 * (e.pressure || 0.5);
+    strokes.push([lastPt[0], lastPt[1], e.clientX, e.clientY, Math.max(1, w),
+                  S.ink ? S.color : '#ff5050', performance.now()]);
+    lastPt = [e.clientX, e.clientY];
+  }
+
+  // ---------- touch control (fingers), only when the Touch button is on ----------
+  const touches = new Set();
+  let penNearUntil = 0;              // palm rejection: ignore new fingers while the pen is near
+  const isTouch = (e) => e.pointerType === 'touch';
+  function packT(kind, e) {
+    return [kind, e.pointerId, +((e.clientX - rect.x) / rect.w).toFixed(5), +((e.clientY - rect.y) / rect.h).toFixed(5)];
+  }
+  view.addEventListener('pointerdown', (e) => {
+    if (!isTouch(e) || !S.touch) return;
+    e.preventDefault();
+    if (penDown || performance.now() < penNearUntil) return;
+    try { view.setPointerCapture(e.pointerId); } catch (err) {}
+    touches.add(e.pointerId);
+    send({ t: 't', e: [packT('d', e)] });
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!isTouch(e) || !touches.has(e.pointerId)) return;
+    send({ t: 't', e: [packT('m', e)] });
+  });
+  const touchEnd = (kind) => (e) => {
+    if (!isTouch(e) || !touches.has(e.pointerId)) return;
+    touches.delete(e.pointerId);
+    send({ t: 't', e: [packT(kind, e)] });
+  };
+  function cancelTouches() {   // pen arrived: drop any resting palm/fingers
+    if (TP.f.size) resetPad();
+    if (!touches.size) return;
+    send({ t: 't', e: [...touches].map((id) => ['c', id, 0, 0]) });
+    touches.clear();
+  }
+  view.addEventListener('pointerup', touchEnd('u'));
+  view.addEventListener('pointercancel', touchEnd('c'));
+
+  // ---------- Cursor mode: the tab works like a laptop touchpad ----------
+  const pc = $('pccursor');
+  let curX = 0.5, curY = 0.5, curKnown = false;
+  function placeCursor() {
+    if (!pc) return;
+    const show = S.cursor && curKnown && curX >= 0 && curX <= 1 && curY >= 0 && curY <= 1;
+    pc.style.display = show ? 'block' : 'none';
+    if (show) { pc.style.left = (rect.x + curX * rect.w) + 'px'; pc.style.top = (rect.y + curY * rect.h) + 'px'; }
+  }
+  const TAP_MS = 300, DOUBLE_MS = 350, MOVE_PX = 7, PINCH_STEP = 40;
+  // A single tap's click waits DOUBLE_MS: if a second touch comes, it's a double-click or a drag instead.
+  const TP = { f: new Map(), max: 0, t0: 0, dist: 0, moved: false, mode: null, pinchAcc: 0, pinch: 0,
+               sx: 0, sy: 0, tapX: 0, tapY: 0, pending: null, second: false,
+               lastC: [0, 0], lastS: 0, lastT: 0 };
+  const sendM = (o) => send(Object.assign({ t: 'm' }, o));
+  function centroid() {
+    let x = 0, y = 0; for (const p of TP.f.values()) { x += p.x; y += p.y; }
+    const n = TP.f.size || 1; return [x / n, y / n];
+  }
+  function spread() {
+    const ps = [...TP.f.values()]; if (ps.length < 2) return 0;
+    return Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+  }
+  function flushPending(send_ = true) {
+    if (TP.pending === null) return;
+    clearTimeout(TP.pending); TP.pending = null;
+    if (send_) sendM({ a: 'click', b: 'left' });
+  }
+  function resetPad() {
+    if (TP.second) sendM({ a: 'up', b: 'left' });
+    flushPending(false);
+    TP.f.clear(); TP.second = false;
+  }
+  view.addEventListener('pointerdown', (e) => {
+    if (!isTouch(e) || !S.cursor) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (penDown || now < penNearUntil) return;
+    try { view.setPointerCapture(e.pointerId); } catch (err) {}
+    if (TP.f.size === 0) {
+      Object.assign(TP, { t0: now, max: 0, dist: 0, moved: false, mode: null, pinchAcc: 0, pinch: 0, sx: 0, sy: 0 });
+      if (TP.pending !== null && Math.hypot(e.clientX - TP.tapX, e.clientY - TP.tapY) < 60) {
+        // second touch right after a tap: press the button now -> hold & drag selects/moves,
+        // lifting without moving makes it a double-click
+        flushPending(false);
+        TP.second = true;
+        sendM({ a: 'down', b: 'left' });
+      } else {
+        flushPending(true);
+        TP.second = false;
+      }
+    } else if (TP.second) {             // a 2nd finger joined: stop the drag, treat as a normal gesture
+      sendM({ a: 'up', b: 'left' }); TP.second = false;
+    }
+    TP.f.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    TP.max = Math.max(TP.max, TP.f.size);
+    TP.lastC = centroid(); TP.lastS = spread(); TP.lastT = e.timeStamp;
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!isTouch(e) || !S.cursor || !TP.f.has(e.pointerId)) return;
+    TP.f.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const n = TP.f.size, [cx, cy] = centroid(), sp = spread();
+    const dx = cx - TP.lastC[0], dy = cy - TP.lastC[1], ds = sp - TP.lastS;
+    const dt = Math.max(1, e.timeStamp - TP.lastT);
+    TP.lastC = [cx, cy]; TP.lastS = sp; TP.lastT = e.timeStamp;
+    TP.dist += Math.hypot(dx, dy) + Math.abs(ds) * 0.5;
+    if (!TP.moved && TP.dist > MOVE_PX) TP.moved = true;
+    if (!TP.moved) return;
+
+    if (n === 1 && TP.max === 1) {                       // move the pointer (dragging if the button is down)
+      const speed = Math.hypot(dx, dy) / dt;             // px per ms
+      const k = (0.9 + Math.min(speed, 2.5) * 0.8) / rect.w;   // gentle acceleration
+      sendM({ a: 'move', dx: +(dx * k).toFixed(5), dy: +(dy * k).toFixed(5) });
+      if (curKnown) {                                    // move our arrow right away; the PC confirms
+        curX = Math.max(0, Math.min(1, curX + dx * k));
+        curY = Math.max(0, Math.min(1, curY + dy * k * srcW / srcH));
+        placeCursor();
+      }
+    } else if (n === 2) {                                // scroll or pinch-zoom
+      TP.pinchAcc += ds;
+      if (!TP.mode && TP.dist > 14) TP.mode = Math.abs(TP.pinchAcc) > TP.dist * 0.6 ? 'zoom' : 'scroll';
+      if (TP.mode === 'scroll') sendM({ a: 'scroll', dx: +(-dx * 3).toFixed(1), dy: +(dy * 3).toFixed(1) });
+      if (TP.mode === 'zoom') {
+        TP.pinch += ds;
+        const steps = Math.trunc(TP.pinch / PINCH_STEP);
+        if (steps) { TP.pinch -= steps * PINCH_STEP; sendM({ a: 'zoom', steps }); }
+      }
+    } else if (n >= 3) { TP.sx += dx; TP.sy += dy; }    // swipe, decided on release
+  });
+  const padEnd = (e) => {
+    if (!isTouch(e) || !TP.f.has(e.pointerId)) return;
+    TP.f.delete(e.pointerId);
+    TP.lastC = centroid(); TP.lastS = spread();
+    if (TP.f.size > 0) return;                          // wait until every finger is up
+    const now = performance.now(), dur = now - TP.t0;
+    if (TP.second) {                                     // end of double-tap gesture
+      sendM({ a: 'up', b: 'left' });
+      if (!TP.moved && e.type === 'pointerup' && dur < TAP_MS * 2) sendM({ a: 'click', b: 'left' });  // = double-click
+      TP.second = false;
+    } else if (!TP.moved && e.type === 'pointerup' && dur < TAP_MS * (TP.max > 1 ? 1.6 : 1)) {
+      if (TP.max === 1) {                                // wait a moment in case a second tap follows
+        TP.tapX = e.clientX; TP.tapY = e.clientY;
+        TP.pending = setTimeout(() => { TP.pending = null; sendM({ a: 'click', b: 'left' }); }, DOUBLE_MS);
+      } else sendM({ a: 'click', b: TP.max === 2 ? 'right' : 'middle' });
+    } else if (TP.max >= 3 && TP.moved) {
+      const ax = Math.abs(TP.sx), ay = Math.abs(TP.sy);
+      if (Math.max(ax, ay) > 60) {
+        const k = ax > ay ? (TP.sx < 0 ? 'next' : 'prev') : (TP.sy < 0 ? 'taskview' : 'desktop');
+        send({ t: 'k', k });
+        toast({ next: 'Next slide ▶', prev: '◀ Previous slide', taskview: 'Task view', desktop: 'Show desktop' }[k], 900);
+      }
+    }
+  };
+  view.addEventListener('pointerup', padEnd);
+  view.addEventListener('pointercancel', padEnd);
+
+  view.addEventListener('pointerdown', (e) => {
+    if (!isPen(e)) return;             // fingers are handled above (or ignored)
+    e.preventDefault();
+    palette.classList.remove('open'); presentMenu.classList.remove('open');
+    try { view.setPointerCapture(e.pointerId); } catch (err) {}
+    cancelTouches();
+    penDown = true; sideDown = !!side(e); lastPt = [e.clientX, e.clientY];
+    track(e, true);
+    send({ t: 'p', e: [pack('d', e)] });
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!isPen(e)) return;
+    penNearUntil = performance.now() + 500;
+    cancelTouches();
+    const list = (penDown && e.getCoalescedEvents) ? e.getCoalescedEvents() : [];
+    const evs = (list.length ? list : [e]).map((c) => { if (penDown) addInk(c); track(c, penDown); return pack('m', c); });
+    send({ t: 'p', e: evs });
+  });
+  const up = (e) => {
+    if (!isPen(e) || !penDown) return;
+    penDown = false; sideDown = false; lastPt = null;
+    send({ t: 'p', e: [pack('u', e)] });
+  };
+  view.addEventListener('pointerup', up);
+  view.addEventListener('pointercancel', up);
+  view.addEventListener('pointerleave', (e) => {
+    if (!isPen(e) || penDown) return;
+    send({ t: 'p', e: [pack('l', e)] });
+  });
+  addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---------- local ink preview: shows your stroke instantly, fades as the real one arrives ----------
+  const INK_MS = 400;
+  function inkLoop() {
+    if (dirty) { dirty = false; drawFrame(); }
+    const d = devicePixelRatio || 1, now = performance.now();
+    ictx.clearRect(0, 0, ink.width, ink.height);
+    while (strokes.length && now - strokes[0][6] > INK_MS) strokes.shift();
+    ictx.lineCap = 'round';
+    for (const [x1, y1, x2, y2, w, c, t] of strokes) {
+      ictx.globalAlpha = 0.85 * (1 - (now - t) / INK_MS);
+      ictx.strokeStyle = c; ictx.lineWidth = w * d;
+      ictx.beginPath(); ictx.moveTo(x1 * d, y1 * d); ictx.lineTo(x2 * d, y2 * d); ictx.stroke();
+    }
+    ictx.globalAlpha = 1;
+    requestAnimationFrame(inkLoop);
+  }
+
+  render();
+  resize();
+  connect();
+  inkLoop();
+})();
+</script>
+</body>
+</html>

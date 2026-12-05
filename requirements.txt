@@ -1,0 +1,14 @@
+aiohttp>=3.9
+mss>=9.0
+Pillow>=10.0
+segno>=1.6
+psutil>=5.9
+numpy>=1.24
+winrt-runtime>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
+winrt-Windows.Devices.WiFiDirect>=2.0; sys_platform == "win32"
+winrt-Windows.Devices.Enumeration>=2.0; sys_platform == "win32"
+winrt-Windows.Security.Credentials>=2.0; sys_platform == "win32"
+winrt-Windows.Networking.Connectivity>=2.0; sys_platform == "win32"
+winrt-Windows.Networking.NetworkOperators>=2.0; sys_platform == "win32"

@@ -1,0 +1,5 @@
+# Optional: much faster capture and JPEG encoding on Windows.
+# start.bat installs these too; TabDraw still works if they fail to install.
+simplejpeg>=1.7
+dxcam>=0.0.5; sys_platform == "win32"
+opencv-python-headless>=4.8; sys_platform == "win32"
